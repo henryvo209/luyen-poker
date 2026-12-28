@@ -48,7 +48,7 @@ const PCTL = []; { let c = 0; for (const h of ORDER) { PCTL[h] = (c + COMBOS[h] 
 /* ---------- 3. TRẠNG THÁI VÁN BÀI ---------- */
 // players: [{id, stack, type, hero}], ghế xếp theo chiều chia bài
 function newHand({ players, btn, sb, bb, ante }) {
-  const n = players.length, S = { n, btn, sb, bb, dead: 0, cur: bb, minInc: bb, agg: -1, raises: 0, limpers: 0 };
+  const n = players.length, S = { n, btn, sb, bb, dead: 0, cur: bb, minInc: bb, agg: -1, raises: 0, limpers: 0, street: 0, base: 0, board: [], log: [] };
   S.sbSeat = n === 2 ? btn : (btn + 1) % n; S.bbSeat = (S.sbSeat + 1) % n; S.turn = S.bbSeat;
   S.pl = players.map(p => ({ ...p, bet: 0, folded: false, allin: false, acted: false, range: null, last: '' }));
   put(S, S.sbSeat, sb); put(S, S.bbSeat, bb);
@@ -75,7 +75,7 @@ function apply(S, i, kind, to, range) {
   }
   put(S, i, to - p.bet);
   if (p.bet > S.cur) { S.minInc = Math.max(S.minInc, p.bet - S.cur); S.cur = p.bet; S.agg = i; S.raises++; }
-  p.last = p.allin ? 'All-in' : 'Raise';
+  p.last = p.allin ? 'All-in' : S.street && S.raises === 1 ? 'Bet' : 'Raise';
 }
 // Người hành động tiếp theo, -1 = hết vòng cược
 function nextActor(S) {

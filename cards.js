@@ -40,7 +40,7 @@ const _cnt = new Uint8Array(13), _sm = [0, 0, 0, 0], _sc = [0, 0, 0, 0], CAT = 1
 function eval7(c) {
   _cnt.fill(0); let m = 0;
   for (let i = 0; i < 4; i++) _sm[i] = _sc[i] = 0;
-  for (let i = 0; i < 7; i++) { const r = c[i] >> 2, s = c[i] & 3; _cnt[r]++; _sm[s] |= 1 << r; _sc[s]++; m |= 1 << r; }
+  for (let i = 0; i < c.length; i++) { const r = c[i] >> 2, s = c[i] & 3; _cnt[r]++; _sm[s] |= 1 << r; _sc[s]++; m |= 1 << r; }
   let fl = -1;
   for (let s = 0; s < 4; s++) if (_sc[s] >= 5) fl = s;
   if (fl >= 0) { const t = straightTop(_sm[fl]); if (t) return 8 * CAT + t; }

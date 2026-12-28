@@ -12,7 +12,7 @@ const cardH = (c, s = '') => `<span class="pc ${s} ${['', 'r', 'b', 'g'][su(c)]}
 /* ---------- TRANG CHỦ ---------- */
 function home() {
   run++; const w = week(), due = dueReviews().length, last = DB.tours.at(-1), top = last && leaks(last.decs)[0];
-  show(`<h1>Luyện Poker</h1><p class="mut">Tournament · preflop · blind tăng theo thời gian</p>
+  show(`<h1>Luyện Poker</h1><p class="mut">Tournament · đủ 4 vòng cược · blind tăng theo thời gian</p>
   <div class="stats"><div><b>${streak()}</b>ngày liên tiếp</div><div><b>${w.n ? Math.round(100 * w.g / w.n) + '%' : '–'}</b>tốt trong 7 ngày</div><div><b>${DB.tours.length}</b>tour đã đánh</div></div>
   ${DB.cur ? '<button class="pri wide" data-a="resume">Tiếp tục tour đang dở</button><button class="wide" data-a="tour">Bắt đầu tour mới</button>' : '<button class="pri wide" data-a="tour">Chạy giải</button>'}
   ${due ? `<button class="wide" data-a="d" data-v="review">Ôn câu sai: ${due} câu đến hạn</button>` : ''}
@@ -21,6 +21,7 @@ function home() {
   <button data-a="d" data-v="rfi">Mở bài<small>Mọi người fold tới anh, stack 15 / 25 / 40BB</small></button>
   <button data-a="d" data-v="push">Push/fold<small>Stack từ 5 đến 14BB, all-in hoặc fold</small></button>
   <button data-a="d" data-v="vsr">Đối phó raise và all-in<small>Fold, call hay raise lại</small></button>
+  <button data-a="d" data-v="post">Flop, turn, river<small>Check, bet, call hay fold khi đã có bài chung</small></button>
   <button data-a="d" data-v="types">Cùng tay bài, khác đối thủ<small>Tập đổi cách đánh theo kiểu người chơi</small></button>
   <button data-a="d" data-v="odds">Pot odds có ante<small>Cần bao nhiêu % equity để call</small></button></div>
   <div class="acts"><button data-a="chart">Bảng bài</button><button data-a="hist">Lịch sử tour</button><button data-a="set">Cài đặt</button></div>`,
@@ -32,6 +33,7 @@ function home() {
 const ellipse = (k, n) => { if (!k) return [50, 86]; const a = Math.PI / 2 + .95 + (2 * Math.PI - 1.9) * (n > 2 ? (k - 1) / (n - 2) : .5); return [50 + 39 * Math.cos(a), 42 + 35 * Math.sin(a)]; };
 // slots: danh sách id theo ghế cố định; hero luôn ở dưới cùng
 function tableH(S, hero, { slots, turn = -1, board = null, reveal = false, note = '' } = {}) {
+  if (!board && S.board.length) board = S.board;
   slots ||= S.pl.map((_, k) => S.pl[(hero + k) % S.n].id);
   const seats = slots.map((id, k) => {
     const i = S.pl.findIndex(p => p.id === id); if (i < 0) return '';
@@ -39,29 +41,29 @@ function tableH(S, hero, { slots, turn = -1, board = null, reveal = false, note 
     return `<div class="seat ${me ? 'hero' : ''} ${p.folded ? 'off' : ''} ${turn === i ? 'turn' : ''}" style="left:${x}%;top:${y}%">
       <b>${posName(S, i)}</b> ${i === S.btn ? '<span class="btn">D</span>' : ''} ${!me && ty && DB.set.showType ? `<span title="${ty.name}">${ty.icon}</span>` : ''}
       ${me || (reveal && !p.folded) ? `<div class="cards">${p.cards.map(c => cardH(c, me ? '' : 's')).join('')}</div>` : ''}
-      <div>${fmt(p.stack)}${me ? ' · ' : '<br>'}${dec(p.stack / S.bb, p.stack / S.bb < 10 ? 1 : 0)}BB</div>${p.bet || p.last ? `<div class="bet">${p.folded ? 'Fold' : (p.last ? p.last + ' ' : '') + (p.bet ? fmt(p.bet) : '')}</div>` : ''}</div>`;
+      <div>${fmt(p.stack)}${me ? ' · ' : '<br>'}${dec(p.stack / S.bb, p.stack / S.bb < 10 ? 1 : 0)}BB</div>${p.bet > S.base || p.last ? `<div class="bet">${p.folded ? 'Fold' : (p.last ? p.last + ' ' : '') + (p.bet > S.base ? fmt(p.bet - S.base) : '')}</div>` : ''}</div>`;
   }).join('');
-  return `<div class="table"><div class="felt"></div><div class="mid">Pot<b>${fmt(potOf(S))}</b>Blind ${fmt(S.sb)}/${fmt(S.bb)}${S.dead ? ' · ante ' + fmt(S.dead) : ''}${board ? `<div class="board">${board.map(c => cardH(c, 's')).join('')}</div>` : ''}<div>${note}</div></div>${seats}</div>`;
+  return `<div class="table"><div class="felt"></div><div class="mid">${S.street ? STREET[S.street] + ' · ' : ''}Pot<b>${fmt(potOf(S))}</b>${board ? `<div class="board">${board.map(c => cardH(c, 'm')).join('')}</div>` : ''}Blind ${fmt(S.sb)}/${fmt(S.bb)}${S.dead && !S.street ? ' · ante ' + fmt(S.dead) : ''}<div>${note}</div></div>${seats}</div>`;
 }
 const typeLegend = () => `<details><summary>Ký hiệu kiểu đối thủ</summary><p class="mut">${Object.values(TYPES).map(t => t.icon + ' ' + t.name).join(' · ')}</p></details>`;
 // Hiện nút và chờ anh quyết định. Trả về {act, to}
 function askHero(S, i, { pushOnly = false, confirmJam = false, paused = () => false } = {}) {
-  const p = S.pl[i], all = p.stack + p.bet, tc = Math.min(S.cur - p.bet, p.stack), min = minRaiseTo(S, i), me = run;
-  const others = S.pl.some((q, j) => j !== i && !q.folded && !q.allin), canR = !pushOnly && others && all > min, canJ = others && all > S.cur;
+  const p = S.pl[i], all = p.stack + p.bet, tc = Math.min(S.cur - p.bet, p.stack), B = S.base, min = minRaiseTo(S, i) - B, top = all - B, isBet = S.street > 0 && S.agg < 0, me = run;
+  const others = S.pl.some((q, j) => j !== i && !q.folded && !q.allin), canR = !pushOnly && others && top > min, canJ = others && all > S.cur;
   $('#ctl').innerHTML = `${DB.set.limit ? '<div class="bar"><i id="tm" style="width:100%"></i></div>' : ''}
-    ${canR ? `<div class="rz"><input type="range" id="rs" aria-label="Kéo chọn số chip raise" min="${min}" max="${all}" step="100" value="${min}"><input type="number" id="rn" aria-label="Số chip raise tới" inputmode="numeric" min="${min}" max="${all}" value="${min}"></div><p class="mut" id="ri"></p>` : ''}
+    ${canR ? `<div class="rz"><input type="range" id="rs" aria-label="Kéo chọn số chip raise" min="${min}" max="${top}" step="100" value="${min}"><input type="number" id="rn" aria-label="Số chip raise tới" inputmode="numeric" min="${min}" max="${top}" value="${min}"></div><p class="mut" id="ri"></p>` : ''}
     <div class="acts">${tc > 0 ? '<button class="f" data-a="fold">Fold</button>' : ''}${pushOnly && tc <= 0 ? '' : pushOnly ? '' : `<button class="c" data-a="call">${tc > 0 ? 'Call<br>' + fmt(tc) : 'Check'}</button>`}
-    ${canR ? '<button class="pri" data-a="raise">Raise tới<br><span id="rb"></span></button>' : ''}${canJ ? `<button class="j" data-a="jam"><span id="jb">All-in<br>${fmt(all)}</span></button>` : ''}</div>`;
+    ${canR ? `<button class="pri" data-a="raise">${isBet ? 'Bet' : 'Raise tới'}<br><span id="rb"></span></button>` : ''}${canJ ? `<button class="j" data-a="jam"><span id="jb">All-in<br>${fmt(top)}</span></button>` : ''}</div>`;
   return new Promise(res => {
     let val = min, armed = false, left = DB.set.limit * 1000, tick;
     const end = r => { clearInterval(tick); act = { ...act, fold: null, call: null, raise: null, jam: null }; res(r); };
-    const valid = () => val === all || (val >= min && val < all);
-    const upd = () => { if (!canR) return; const ok = valid(); $('#ri').textContent = ok ? `${dec(val / S.bb)}BB · bỏ thêm ${Math.round(100 * (val - p.bet) / p.stack)}% stack còn lại` : `Nhập từ ${fmt(min)} đến ${fmt(all)}`; $('#ri').className = ok ? 'mut' : 'err'; $('#rb').textContent = ok ? fmt(val) : '?'; };
+    const valid = () => val >= min && val <= top;
+    const upd = () => { if (!canR) return; const ok = valid(); $('#ri').textContent = ok ? `${dec(val / S.bb)}BB · ${S.street ? Math.round(100 * (val + B - p.bet) / potOf(S)) + '% pot · ' : ''}bỏ thêm ${Math.round(100 * (val + B - p.bet) / p.stack)}% stack còn lại` : `Nhập từ ${fmt(min)} đến ${fmt(top)}`; $('#ri').className = ok ? 'mut' : 'err'; $('#rb').textContent = ok ? fmt(val) : '?'; };
     if (canR) {
-      $('#rs').oninput = e => { val = +e.target.value; if (val + 100 > all) val = all; $('#rn').value = val; upd(); };
+      $('#rs').oninput = e => { val = +e.target.value; if (val + 100 > top) val = top; $('#rn').value = val; upd(); };
       $('#rn').oninput = e => { val = Math.round(+e.target.value || 0); $('#rs').value = val; upd(); }; upd();
     }
-    Object.assign(act, { fold: () => end({ act: 'fold', to: 0 }), call: () => end({ act: 'call', to: S.cur }), raise: () => { if (valid()) end({ act: 'raise', to: val }); },
+    Object.assign(act, { fold: () => end({ act: 'fold', to: 0 }), call: () => end({ act: 'call', to: S.cur }), raise: () => { if (valid()) end({ act: 'raise', to: val + B }); },
       jam: () => { if (confirmJam && !armed) { armed = true; $('#jb').innerHTML = 'Bấm lần nữa<br>để all-in'; return; } end({ act: 'raise', to: all }); } });
     if (DB.set.limit) tick = setInterval(() => {
       if (me !== run) return clearInterval(tick);
@@ -70,24 +72,26 @@ function askHero(S, i, { pushOnly = false, confirmJam = false, paused = () => fa
     }, 200);
   });
 }
-const actName = d => (d.act === 'raise' ? `Raise tới ${dec(d.to)}BB` : d.act === 'call' && d.tc <= 0 ? 'Check' : ACT[d.act]);
-const bestName = d => (d.best === 'raise' ? `Raise ${d.size ? dec(d.size[0]) + '–' + dec(d.size[1]) : dec(d.top.to)}BB` : d.best === 'call' && d.tc <= 0 ? 'Check' : ACT[d.best]);
+const upName = d => (isPost(d) && d.act0 ? 'Bet' : 'Raise');
+const actName = d => (d.act === 'raise' ? `${upName(d)} ${dec(d.to - (d.base || 0))}BB` : d.act === 'call' && d.tc <= 0 ? 'Check' : ACT[d.act]);
+const bestName = d => (d.best === 'raise' ? isPost(d) ? `${upName(d)} khoảng ${dec(d.top.to - d.base)}BB` : `Raise ${d.size ? dec(d.size[0]) + '–' + dec(d.size[1]) : dec(d.top.to)}BB` : d.best === 'call' && d.tc <= 0 ? 'Check' : ACT[d.best]);
 function feedback(d) {
   return `<div class="card"><p><span class="tag ${d.g}">${GR[d.g]}</span>${d.late ? ' · hết giờ' : ''}${d.loss > .005 ? ` · mất khoảng ${dec(d.loss, 2)}BB` : ''}</p>
     <p>Anh chọn <b>${actName(d)}</b>${d.g === 'good' && d.act === d.best ? '' : `, tốt nhất là <b>${bestName(d)}</b>`}.</p>${explain(d).map(x => `<p class="mut">${x}</p>`).join('')}
-    <table><tr>${Object.keys(d.res).map(k => `<th style="text-align:center">${k === 'call' && d.tc <= 0 ? 'Check' : ACT[k]}</th>`).join('')}</tr><tr>${Object.values(d.res).map(v => `<td style="text-align:center">${v > 0 ? '+' : ''}${dec(v, 2)}</td>`).join('')}</tr></table><p class="mut">EV ước tính theo BB, so với fold = 0.</p></div>`;
+    <table><tr>${Object.keys(d.res).map(k => `<th style="text-align:center">${k === 'call' && d.tc <= 0 ? 'Check' : k === 'raise' ? upName(d) : ACT[k]}</th>`).join('')}</tr><tr>${Object.values(d.res).map(v => `<td style="text-align:center">${v > 0 ? '+' : ''}${dec(v, 2)}</td>`).join('')}</tr></table><p class="mut">EV ước tính theo BB, so với fold = 0.</p></div>`;
 }
 
 /* ---------- LUYỆN NHANH ---------- */
-const TITLES = { rfi: 'Mở bài', push: 'Push/fold', vsr: 'Đối phó raise', types: 'Khác đối thủ', odds: 'Pot odds', review: 'Ôn câu sai', leak: 'Luyện lỗi lớn nhất' };
+const TITLES = { rfi: 'Mở bài', push: 'Push/fold', vsr: 'Đối phó raise', post: 'Flop, turn, river', types: 'Khác đối thủ', odds: 'Pot odds', review: 'Ôn câu sai', leak: 'Luyện lỗi lớn nhất' };
 async function drill(mode, _, leak) {
   const me = ++run, o = { n: DB.set.n, ante: DB.set.ante }, queue = [], done = [], due = mode === 'review' ? dueReviews().slice(0, 10) : null, total = due ? due.length : 10;
   const next = () => {
     if (due) return due[done.length].q;
     if (mode === 'odds') return { odds: genOdds(o.ante) };
+    if (mode === 'post') return genPost(o);
     if (mode === 'types') { if (!queue.length) queue.push(...genTypeSet(o.ante)); return { sp: queue.shift() }; }
     if (mode === 'push') return { sp: genSpec('rfi', { ...o, stacks: [5, 7, 8, 10, 12, 14] }), push: true };
-    if (mode === 'leak') { const [sit, pg, sg] = leak.grp.split('|'); return { sp: genSpec(sit === 'rfi' && !(pg === 'early' && o.n < 7) ? 'rfi' : 'vsr', { ...o, pg: o.n < 7 && pg === 'early' ? null : pg, stacks: { s: [7, 10, 13, 15], m: [18, 22, 28], d: [35, 45, 60] }[sg] }) }; }
+    if (mode === 'leak') { const [sit, pg, sg] = leak.grp.split('|'); if (/^[ftr]\d$/.test(sit)) return genPost({ ...o, sit, pos: pg, stacks: { s: [10, 14], m: [18, 22, 28], d: [35, 45, 60] }[sg] }); return { sp: genSpec(sit === 'rfi' && !(pg === 'early' && o.n < 7) ? 'rfi' : 'vsr', { ...o, pg: o.n < 7 && pg === 'early' ? null : pg, stacks: { s: [7, 10, 13, 15], m: [18, 22, 28], d: [35, 45, 60] }[sg] }) }; }
     return { sp: genSpec(mode, o) };
   };
   for (let k = 0; k < total; k++) {
@@ -100,11 +104,11 @@ async function drill(mode, _, leak) {
       good = +v === x.right; done.push({ g: good ? 'good' : 'bad' });
       $('#fb').innerHTML = `<div class="card"><p><span class="tag ${good ? 'good' : 'bad'}">${good ? 'Đúng' : 'Sai'}</span> · đáp án ${x.right}%</p><p class="mut">Pot trước khi call: ${fmt(x.pot)} (gồm blind${x.an ? ', ante' : ''} và tiền cược). Anh bỏ thêm ${fmt(x.tc)}.</p><p class="mut">${fmt(x.tc)} ÷ (${fmt(x.pot)} + ${fmt(x.tc)}) = ${x.right}%</p></div>`;
     } else {
-      const S = buildSpec(q.sp), t = q.sp.types;
+      const S = q.hd ? replay(q) : buildSpec(q.sp), t = q.hd ? [] : q.sp.types;
       const spec = mode === 'types' && t.slice(1).find(y => y !== 'std'), note = mode === 'types' ? `<p class="mut">Đối thủ chính: <b>${TYPES[spec || 'std'].icon} ${TYPES[spec || 'std'].name}</b>${spec || S.agg >= 0 ? '' : ' (BB)'}</p>` : '';
-      show(`${bar}${note}${tableH(S, 0, { turn: 0 })}<div id="ctl" class="ctl"></div>`, { home });
+      show(`${bar}${note}${q.hd ? `<p class="mut">${story(S, 0).join('<br>')}</p>` : ''}${tableH(S, 0, { turn: 0 })}<div id="ctl" class="ctl"></div>`, { home });
       const a = await askHero(S, 0, { pushOnly: q.push }); if (me !== run) return;
-      d = record(S, 0, grade(S, 0, a.act, a.to, analyze(S, 0, q.push)), { late: a.late }); good = d.g === 'good'; done.push(d);
+      d = record(S, 0, gradeAny(S, 0, a.act, a.to, S.street ? null : analyze(S, 0, q.push)), { late: a.late }); good = d.g === 'good'; done.push(d);
       $('#ctl').innerHTML = feedback(d);
     }
     logAnswer(good);
@@ -119,8 +123,8 @@ async function drill(mode, _, leak) {
     <p class="mut">Câu sai sẽ được hỏi lại sau 1, 3 và 7 ngày.</p>${wrong.map(decCard).join('')}<button class="pri wide" data-a="again">${due ? 'Về trang chủ' : 'Luyện tiếp 10 câu'}</button>`, { home, again: () => due ? home() : drill(mode, null, leak) });
 }
 function decCard(d) {
-  return `<div class="card"><div class="top"><span class="cards">${d.c.map(c => cardH(c, 's')).join('')}</span><b>${d.pos} · ${dec(d.st)}BB</b><span class="${d.g}">${GR[d.g]}</span></div>
-    <p class="mut">${d.opp ? `${d.opp.pos} ${d.opp.allin ? 'all-in' : 'raise tới'} ${dec(d.opp.to)}BB.` : 'Chưa ai raise.'} Anh <b>${actName(d)}</b>, nên <b>${bestName(d)}</b>. Mất khoảng ${dec(d.loss, 2)}BB.</p>${explain(d).map(x => `<p class="mut">${x}</p>`).join('')}</div>`;
+  return `<div class="card"><div class="top"><span class="cards">${d.c.map(c => cardH(c, 's')).join('')}</span><b>${esc(d.pos)} · ${dec(d.st)}BB</b><span class="${d.g}">${GR[d.g]}</span></div>${d.board ? `<div class="cards" style="justify-content:flex-start">${d.board.map(c => cardH(c, 's')).join('')}</div>` : ''}${d.hist ? `<p class="mut">${d.hist.map(esc).join('<br>')}</p>` : ''}
+    <p class="mut">${d.hist ? '' : d.opp ? `${esc(d.opp.pos)} ${d.opp.allin ? 'all-in' : 'raise tới'} ${dec(d.opp.to)}BB.` : 'Chưa ai raise.'} Anh <b>${actName(d)}</b>, nên <b>${bestName(d)}</b>. Mất khoảng ${dec(d.loss, 2)}BB.</p>${explain(d).map(x => `<p class="mut">${x}</p>`).join('')}</div>`;
 }
 
 /* ---------- CHẠY GIẢI ---------- */
@@ -148,31 +152,37 @@ async function tourLoop(T) {
     do T.btn = (T.btn + 1) % T.n; while (!T.players[T.btn].stack);
     const S = newHand({ players: alive, btn: alive.findIndex(p => p.id === T.btn), sb, bb, ante: T.ante ? bb : 0 }), h = S.pl.findIndex(p => p.hero), deck = shuffled();
     S.pl.forEach((p, i) => p.cards = [deck[2 * i], deck[2 * i + 1]]);
-    let lastDec = null, i; draw(S, h); clock(); await wait(350);
-    while (me === run && (i = nextActor(S)) >= 0) {
+    S.deckB = deck.slice(18, 23); let lastDec = null, i, eqv = null; draw(S, h); clock(); await wait(350);
+    // Vòng cược: preflop -> flop -> turn -> river
+    while (me === run) {
+      i = nextActor(S);
+      if (i < 0) {
+        const live = S.pl.filter(p => !p.folded); if (live.length < 2 || S.street === 3) break;
+        const meIn = !S.pl[h].folded, shut = live.filter(p => !p.allin).length < 2;
+        if (shut && meIn && eqv == null) { // all-in rồi: tính phần trung bình trước khi mở tiếp bài
+          const used = [...live.flatMap(p => p.cards), ...S.board]; let sum = 0; for (let k = 0; k < 400; k++) sum += settle(S, [...S.board, ...shuffled(used).slice(0, 5 - S.board.length)])[h]; eqv = sum / 400;
+        }
+        dealNext(S); if (meIn) { draw(S, h, { reveal: shut }); clock(); await wait(shut ? 1100 : 650); } continue;
+      }
       if (i === h) {
         draw(S, h, { turn: h }); clock();
         const a = await askHero(S, h, { confirmJam: true, paused: () => paused }); if (me !== run) return;
-        lastDec = record(S, h, grade(S, h, a.act, a.to), { hd: T.hand, late: a.late }); T.decs.push(lastDec); logAnswer(lastDec.g === 'good');
-        apply(S, h, a.act, a.to, a.act === 'fold' ? null : assumed(S, h, a.act, a.to));
+        lastDec = record(S, h, gradeAny(S, h, a.act, a.to), { hd: T.hand, late: a.late }); if (lastDec.g !== 'good') lastDec.hist = story(S, h);
+        T.decs.push(lastDec); logAnswer(lastDec.g === 'good'); doAct(S, h, a.act, a.to); if (a.act === 'fold') S.fast = true;
         if (DB.set.live) { draw(S, h); $('#ctl').innerHTML = feedback(lastDec) + '<button class="pri wide" data-a="next">Đánh tiếp</button>'; await new Promise(r => act.next = r); if (me !== run) return; }
-      } else { botAct(S, i); }
-      if (!S.pl[h].folded) { draw(S, h); clock(); await wait(S.pl[i].folded ? 130 : 420); }
+      } else botPlay(S, i);
+      if (!S.pl[h].folded) { draw(S, h); clock(); await wait(S.pl[i].folded ? 130 : S.street ? 600 : 420); } else await sleep(0);
     }
     if (me !== run) return;
-    const live = S.pl.filter(p => !p.folded), board = live.length > 1 ? deck.slice(18, 23) : null, win = settle(S, board || []);
-    let eqv = null;
-    if (board && !S.pl[h].folded) { // may rủi: so chip nhận được với mức trung bình
-      const used = S.pl.filter(p => !p.folded).flatMap(p => p.cards); let sum = 0; for (let k = 0; k < 400; k++) sum += settle(S, shuffled(used).slice(0, 5))[h];
-      eqv = sum / 400; T.luck += (win[h] - eqv) / bb;
-    }
+    const live = S.pl.filter(p => !p.folded), board = S.board.length ? S.board : null, win = settle(S, S.board), shown = live.length > 1;
+    if (eqv != null) T.luck += (win[h] - eqv) / bb;
     S.pl.forEach((p, k) => { p.stack += win[k]; T.players[p.id].stack = p.stack; });
     const wi = win.indexOf(Math.max(...win)), note = `${posName(S, wi)} thắng ${fmt(win[wi])}`, meIn = !S.pl[h].folded;
-    draw(S, h, { board, reveal: !!board, note }); clock();
-    if (board && meIn) { $('#ctl').innerHTML = `<p style="text-align:center">Trung bình bài anh lấy về ${fmt(eqv)} chip, ván này nhận ${fmt(win[h])}.</p><button class="pri wide" data-a="next">Ván tiếp</button>`; await new Promise(r => act.next = r); }
-    else await wait(meIn ? 900 : board ? 1100 : 500);
+    draw(S, h, { board, reveal: shown, note }); clock();
+    if (shown && meIn) { $('#ctl').innerHTML = `<p style="text-align:center">${handDesc(S.pl[h].cards, S.board)}. ${win[h] ? 'Anh nhận ' + fmt(win[h]) + ' chip' : 'Anh thua ván này'}${eqv != null ? `; lúc all-in, trung bình bài anh lấy về ${fmt(eqv)}` : ''}.</p><button class="pri wide" data-a="next">Ván tiếp</button>`; await new Promise(r => act.next = r); }
+    else await wait(meIn ? 900 : shown ? 1400 : 600);
     if (me !== run) return;
-    if (!T.players[0].stack) { const place = T.players.filter(p => p.stack > 0).length + 1; return finish(place, { g: lastDec ? lastDec.g : null, eq: eqv == null ? 0 : eqv / potOf(S) }); }
+    if (!T.players[0].stack) { const place = T.players.filter(p => p.stack > 0).length + 1; return finish(place, { g: lastDec ? lastDec.g : null, eq: eqv == null ? null : eqv / potOf(S) }); }
     if (T.players.filter(p => p.stack > 0).length === 1) return finish(1, null);
   }
 }
@@ -181,15 +191,16 @@ async function tourLoop(T) {
 function report(ix) {
   run++; const T = DB.tours[ix], D = T.decs, L = leaks(D), top = L.slice(0, 3), H = habits(DB.tours.slice(0, ix + 1)), tell = sizeTell(D), good = strengths(D), g = D.filter(d => d.g === 'good').length, loss = D.reduce((t, d) => t + d.loss, 0);
   const luck = +T.luck || 0;
-  const bust = T.place === 1 ? 'Anh vô địch tour này.' : !T.place ? 'Anh kết thúc tour sớm.' : !T.bust || !T.bust.g ? 'Anh bị loại vì hết chip do blind và ante.' : T.bust.g === 'good' ? `Ván bị loại anh quyết định đúng, trung bình lấy về khoảng ${pc(T.bust.eq)} pot. Thua ván này là do bài.` : `Ván bị loại có quyết định ${T.bust.g === 'ok' ? 'chưa tối ưu' : 'sai'}, xem lại ở danh sách bên dưới.`;
+  const bust = T.place === 1 ? 'Anh vô địch tour này.' : !T.place ? 'Anh kết thúc tour sớm.' : !T.bust || !T.bust.g ? 'Anh bị loại vì hết chip do blind và ante.' : T.bust.g === 'good' ? `Quyết định cuối ở ván bị loại là đúng${T.bust.eq == null ? '' : `, lúc all-in trung bình lấy về khoảng ${pc(+T.bust.eq)} pot`}. Thua ván này chủ yếu do bài.` : `Ván bị loại có quyết định ${T.bust.g === 'ok' ? 'chưa tối ưu' : 'sai'}, xem lại ở danh sách bên dưới.`;
   show(`${head('Báo cáo tour')}<div class="stats"><div><b>${T.place ? T.place + '/' + T.n : '–'}</b>hạng</div><div><b>${Math.round(100 * g / D.length)}%</b>quyết định tốt</div><div><b>${dec(loss)}BB</b>mất do lỗi</div></div>
   <p class="mut">${fmt(T.hands)} ván · ${D.length} quyết định · ${fmt(T.min)} phút</p>
   <h2>Điểm cần hoàn thiện</h2>${top.length ? top.map((l, k) => `<div class="card"><p><b>${k + 1}. ${l.title}</b></p><p>${l.n}/${l.of} lần, mất khoảng <b class="bad">${dec(l.loss)}BB</b>. ${H.some(x => x.key === l.key) ? '<b class="bad">Thói quen, lặp lại qua nhiều tour.</b>' : 'Mới thấy trong tour này.'}</p><p class="mut">${l.tip}</p><details><summary>Ván minh chứng (ván ${fmt(l.ex.hd)})</summary>${decCard(l.ex)}</details><button data-a="fix" data-v="${k}">Luyện 10 câu lỗi này</button></div>`).join('') : '<p>Không có lỗi đáng kể trong tour này.</p>'}
   ${D.length < 20 ? '<p class="mut">Tour này có dưới 20 quyết định, kết luận chỉ mang tính tham khảo.</p>' : ''}
   ${tell ? `<div class="card"><p><b>Size raise đang lộ bài</b></p><p class="mut">Bài mạnh anh mở trung bình ${dec(tell.strong)}BB, bài còn lại ${dec(tell.weak)}BB. Nên dùng cùng một size cho cả hai.</p></div>` : ''}
   ${good.length ? `<h2>Điểm làm tốt</h2><div class="card">${good.map(x => `<p class="good">${x}</p>`).join('')}</div>` : ''}
+  <h2>Theo vòng cược</h2><table><tr><th>Vòng</th><th>Tốt</th><th>Mất</th></tr>${byStreet(D).map(x => `<tr><td>${x.name}</td><td>${x.g}/${x.n}</td><td>${dec(x.loss)}BB</td></tr>`).join('')}</table>
   <h2>Theo độ sâu stack</h2><table><tr><th>Stack</th><th>Tốt</th><th>Mất</th></tr>${byStage(D).map(x => `<tr><td>${x.name}</td><td>${x.g}/${x.n}</td><td>${dec(x.loss)}BB</td></tr>`).join('')}</table>
-  <h2>May rủi</h2><div class="card"><p>${bust}</p><p class="mut">Ở các ván phải lật bài, anh ${luck >= 0 ? 'may hơn' : 'xui hơn'} trung bình ${dec(Math.abs(luck))}BB.</p></div>
+  <h2>May rủi</h2><div class="card"><p>${bust}</p><p class="mut">Ở các ván all-in phải chờ bài, anh ${luck >= 0 ? 'may hơn' : 'xui hơn'} trung bình ${dec(Math.abs(luck))}BB.</p></div>
   <details><summary>Tất cả quyết định chưa tốt (${D.length - g})</summary><div class="list">${D.filter(d => d.g !== 'good').sort((a, b) => b.loss - a.loss).map(decCard).join('')}</div></details>
   <button class="pri wide" data-a="tour">Chạy tour mới</button>`, { home, fix: k => drill('leak', null, top[k]), tour: () => { if (DB.cur && !confirm('Bỏ tour đang dở để bắt đầu tour mới?')) return; tourStart(); } });
 }
