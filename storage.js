@@ -1,6 +1,6 @@
 // storage.js – lưu mọi thứ trong máy (localStorage), sao lưu / khôi phục
 const KEY = 'poker-luyen-1';
-const DEF_SET = { n: 9, stack: 20000, min: 5, ante: true, limit: 0, live: false, showType: true };
+const DEF_SET = { n: 9, stack: 20000, min: 5, ante: true, limit: 0, live: false, showType: true, inBB: false };
 const emptyDB = () => ({ v: 1, set: { ...DEF_SET }, days: {}, reviews: [], tours: [], cur: null });
 // Chỉ nhận đúng kiểu dữ liệu, để file sao lưu hỏng không làm app lỗi
 function cleanDB(x) {

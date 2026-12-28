@@ -29,10 +29,18 @@ function home() {
 }
 
 /* ---------- BÀN CHƠI ---------- */
+// Hiện số tiền theo chip hoặc theo BB, đổi được ngay giữa ván
+const amt = (n, bb) => { if (!DB.set.inBB) return fmt(n); const x = Math.round(n / bb * 10) / 10; return dec(x, x % 1 ? 1 : 0) + 'BB'; };
+let lastTable = null, refreshCtl = null;
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-unit]')) return;
+  DB.set.inBB = !DB.set.inBB; save(); const t = $('.table'); if (t && lastTable) t.outerHTML = tableH(...lastTable); if (refreshCtl) refreshCtl();
+});
 // Ghế 0 (anh) ở dưới, các ghế khác trải đều phía trên, chừa chỗ cho 2 lá bài của anh
 const ellipse = (k, n) => { if (!k) return [50, 86]; const a = Math.PI / 2 + .95 + (2 * Math.PI - 1.9) * (n > 2 ? (k - 1) / (n - 2) : .5); return [50 + 39 * Math.cos(a), 42 + 35 * Math.sin(a)]; };
 // slots: danh sách id theo ghế cố định; hero luôn ở dưới cùng
 function tableH(S, hero, { slots, turn = -1, board = null, reveal = false, note = '' } = {}) {
+  lastTable = [S, hero, { slots, turn, board, reveal, note }];
   if (!board && S.board.length) board = S.board;
   slots ||= S.pl.map((_, k) => S.pl[(hero + k) % S.n].id);
   const seats = slots.map((id, k) => {
@@ -41,9 +49,9 @@ function tableH(S, hero, { slots, turn = -1, board = null, reveal = false, note 
     return `<div ${me ? '' : `role="button" tabindex="0" data-seat="${posName(S, i)}" data-type="${ty && DB.set.showType ? p.type : ''}"`} class="seat ${me ? 'hero' : ''} ${p.folded ? 'off' : ''} ${turn === i ? 'turn' : ''}" style="left:${x}%;top:${y}%">
       <b>${posName(S, i)}</b> ${i === S.btn ? '<span class="btn">D</span>' : ''} ${!me && ty && DB.set.showType ? `<div class="ty t-${p.type}">${ty.name}</div>` : ''}
       ${me || (reveal && !p.folded) ? `<div class="cards">${p.cards.map(c => cardH(c, me ? '' : 's')).join('')}</div>` : ''}
-      <div>${me ? fmt(p.stack) : short(p.stack)} · ${dec(p.stack / S.bb, p.stack / S.bb < 10 ? 1 : 0)}BB</div>${p.bet > S.base || p.last ? `<div class="bet">${p.folded ? 'Fold' : (p.last ? p.last + ' ' : '') + (p.bet > S.base ? fmt(p.bet - S.base) : '')}</div>` : ''}</div>`;
+      <div>${DB.set.inBB ? '' : (me ? fmt(p.stack) : short(p.stack)) + ' · '}${dec(p.stack / S.bb, p.stack / S.bb < 10 ? 1 : 0)}BB</div>${p.bet > S.base || p.last ? `<div class="bet">${p.folded ? 'Fold' : (p.last ? p.last + ' ' : '') + (p.bet > S.base ? amt(p.bet - S.base, S.bb) : '')}</div>` : ''}</div>`;
   }).join('');
-  return `<div class="table"><div class="felt"></div><div class="mid">${S.street ? STREET[S.street] + ' · ' : ''}Pot<b>${fmt(potOf(S))}</b>${board ? `<div class="board">${board.map(c => cardH(c, 'm')).join('')}</div>` : ''}Blind ${fmt(S.sb)}/${fmt(S.bb)}${S.dead && !S.street ? ' · ante ' + fmt(S.dead) : ''}<div>${note}</div></div>${seats}</div>`;
+  return `<div class="table"><div class="felt"></div><div class="mid">${S.street ? STREET[S.street] + ' · ' : ''}Pot<b>${amt(potOf(S), S.bb)}</b>${board ? `<div class="board">${board.map(c => cardH(c, 'm')).join('')}</div>` : ''}Blind ${fmt(S.sb)}/${fmt(S.bb)}${S.dead && !S.street ? ' · ante ' + fmt(S.dead) : ''}<div>${typeof note === 'function' ? note() : note}</div><button class="unit" data-unit>Xem theo ${DB.set.inBB ? 'chip' : 'BB'}</button></div>${seats}</div>`;
 }
 const short = n => (n >= 1000 ? dec(n / 1000, n >= 100000 || n % 1000 === 0 ? 0 : 1) + 'k' : fmt(n));
 /* ---------- CỬA SỔ PHỤ: giải thích ký hiệu và lịch sử ván ---------- */
@@ -88,18 +96,24 @@ function askHero(S, i, { pushOnly = false, confirmJam = false, paused = () => fa
   const p = S.pl[i], all = p.stack + p.bet, tc = Math.min(S.cur - p.bet, p.stack), B = S.base, min = minRaiseTo(S, i) - B, top = all - B, isBet = S.street > 0 && S.agg < 0, me = run;
   const others = S.pl.some((q, j) => j !== i && !q.folded && !q.allin), canR = !pushOnly && others && top > min, canJ = others && all > S.cur;
   $('#ctl').innerHTML = `${DB.set.limit ? '<div class="bar"><i id="tm" style="width:100%"></i></div>' : ''}
-    ${canR ? `<div class="rz"><input type="range" id="rs" aria-label="Kéo chọn số chip raise" min="${min}" max="${top}" step="100" value="${min}"><input type="number" id="rn" aria-label="Số chip raise tới" inputmode="numeric" min="${min}" max="${top}" value="${min}"></div><p class="mut" id="ri"></p>` : ''}
-    <div class="acts">${tc > 0 ? '<button class="f" data-a="fold">Fold</button>' : ''}${pushOnly && tc <= 0 ? '' : pushOnly ? '' : `<button class="c" data-a="call">${tc > 0 ? 'Call<br>' + fmt(tc) : 'Check'}</button>`}
-    ${canR ? `<button class="pri" data-a="raise">${isBet ? 'Bet' : 'Raise tới'}<br><span id="rb"></span></button>` : ''}${canJ ? `<button class="j" data-a="jam"><span id="jb">All-in<br>${fmt(top)}</span></button>` : ''}</div>`;
+    ${canR ? `<div class="rz"><input type="range" id="rs" aria-label="Kéo chọn số chip raise" min="${min}" max="${top}" step="100" value="${min}"><input type="number" id="rn" aria-label="Số chip raise tới" inputmode="decimal" step="any"></div><p class="mut" id="ri"></p>` : ''}
+    <div class="acts">${tc > 0 ? '<button class="f" data-a="fold">Fold</button>' : ''}${pushOnly && tc <= 0 ? '' : pushOnly ? '' : `<button class="c" data-a="call">${tc > 0 ? 'Call<br><span id="cb"></span>' : 'Check'}</button>`}
+    ${canR ? `<button class="pri" data-a="raise">${isBet ? 'Bet' : 'Raise tới'}<br><span id="rb"></span></button>` : ''}${canJ ? `<button class="j" data-a="jam"><span id="jb"></span></button>` : ''}</div>`;
   return new Promise(res => {
     let val = min, armed = false, left = DB.set.limit * 1000, tick;
-    const end = r => { clearInterval(tick); act = { ...act, fold: null, call: null, raise: null, jam: null }; res(r); };
+    const end = r => { clearInterval(tick); refreshCtl = null; act = { ...act, fold: null, call: null, raise: null, jam: null }; res(r); };
     const valid = () => val >= min && val <= top;
-    const upd = () => { if (!canR) return; const ok = valid(); $('#ri').textContent = ok ? `${dec(val / S.bb)}BB · ${S.street ? Math.round(100 * (val + B - p.bet) / potOf(S)) + '% pot · ' : ''}bỏ thêm ${Math.round(100 * (val + B - p.bet) / p.stack)}% stack còn lại` : `Nhập từ ${fmt(min)} đến ${fmt(top)}`; $('#ri').className = ok ? 'mut' : 'err'; $('#rb').textContent = ok ? fmt(val) : '?'; };
+    const upd = () => { if (!canR) return; const ok = valid(); $('#ri').textContent = ok ? `${DB.set.inBB ? fmt(val) + ' chip' : dec(val / S.bb) + 'BB'} · ${S.street ? Math.round(100 * (val + B - p.bet) / potOf(S)) + '% pot · ' : ''}bỏ thêm ${Math.round(100 * (val + B - p.bet) / p.stack)}% stack còn lại` : `Nhập từ ${amt(min, S.bb)} đến ${amt(top, S.bb)}`; $('#ri').className = ok ? 'mut' : 'err'; $('#rb').textContent = ok ? amt(val, S.bb) : '?'; };
+    const box = () => { $('#rn').value = DB.set.inBB ? Math.round(val / S.bb * 10) / 10 : val; };
+    refreshCtl = () => { // vẽ lại chữ trên nút khi đổi đơn vị, giữ nguyên số đang chọn
+      if (me !== run || !$('#ctl')) return; if ($('#cb')) $('#cb').textContent = amt(tc, S.bb); if ($('#jb') && !armed) $('#jb').innerHTML = 'All-in<br>' + amt(top, S.bb);
+      if (canR) { $('#rn').setAttribute('aria-label', DB.set.inBB ? 'Số BB raise tới' : 'Số chip raise tới'); box(); upd(); }
+    };
     if (canR) {
-      $('#rs').oninput = e => { val = +e.target.value; if (val + 100 > top) val = top; $('#rn').value = val; upd(); };
-      $('#rn').oninput = e => { val = Math.round(+e.target.value || 0); $('#rs').value = val; upd(); }; upd();
+      $('#rs').oninput = e => { val = +e.target.value; if (val + 100 > top) val = top; box(); upd(); };
+      $('#rn').oninput = e => { const x = +e.target.value || 0; val = Math.round(DB.set.inBB ? x * S.bb : x); if (DB.set.inBB) { const near = S.bb * .051; if (Math.abs(val - min) < near) val = min; else if (Math.abs(val - top) < near) val = top; } $('#rs').value = val; upd(); };
     }
+    refreshCtl();
     Object.assign(act, { fold: () => end({ act: 'fold', to: 0 }), call: () => end({ act: 'call', to: S.cur }), raise: () => { if (valid()) end({ act: 'raise', to: val + B }); },
       jam: () => { if (confirmJam && !armed) { armed = true; $('#jb').innerHTML = 'Bấm lần nữa<br>để all-in'; return; } end({ act: 'raise', to: all }); } });
     if (DB.set.limit) tick = setInterval(() => {
@@ -215,12 +229,12 @@ async function tourLoop(T) {
     const live = S.pl.filter(p => !p.folded), board = S.board.length ? S.board : null, win = settle(S, S.board), shown = live.length > 1;
     if (eqv != null) T.luck += (win[h] - eqv) / bb;
     S.pl.forEach((p, k) => { p.stack += win[k]; T.players[p.id].stack = p.stack; });
-    const wi = win.indexOf(Math.max(...win)), note = `${posName(S, wi)} thắng ${fmt(win[wi])}`, meIn = !S.pl[h].folded;
+    const wi = win.indexOf(Math.max(...win)), note = () => `${posName(S, wi)} thắng ${amt(win[wi], bb)}`, meIn = !S.pl[h].folded;
     const inPot = S.pl.map((p, k) => k).filter(k => k !== h && S.log.some(x => x[2] === k && (x[0] === 'call' || x[0] === 'raise')));
-    T.hands.push({ hd: T.hand, sb, bb, c: S.pl[h].cards, pos: posName(S, h), st: +(had / bb).toFixed(1), board: S.board, lines: story(S, h, true), end: wi === h ? `Anh thắng ${fmt(win[wi])} chip.` : `${note} chip.`, net: +((S.pl[h].stack - had) / bb).toFixed(2), join: S.log.some(x => x[2] === h && (x[0] === 'call' || x[0] === 'raise')),
+    T.hands.push({ hd: T.hand, sb, bb, c: S.pl[h].cards, pos: posName(S, h), st: +(had / bb).toFixed(1), board: S.board, lines: story(S, h, true), end: `${wi === h ? 'Anh' : posName(S, wi)} thắng ${fmt(win[wi])} chip (${dec(win[wi] / bb)}BB).`, net: +((S.pl[h].stack - had) / bb).toFixed(2), join: S.log.some(x => x[2] === h && (x[0] === 'call' || x[0] === 'raise')),
       opp: inPot.map(k => { const p = S.pl[k]; return { pos: posName(S, k), type: p.type, c: p.cards, desc: handDesc(p.cards, S.board), fold: p.folded }; }) });
     draw(S, h, { board, reveal: shown, note }); clock();
-    if (shown && meIn) { $('#ctl').innerHTML = `<p style="text-align:center">${handDesc(S.pl[h].cards, S.board)}. ${win[h] ? 'Anh nhận ' + fmt(win[h]) + ' chip' : 'Anh thua ván này'}${eqv != null ? `; lúc all-in, trung bình bài anh lấy về ${fmt(eqv)}` : ''}.</p><button class="pri wide" data-a="next">Ván tiếp</button>`; await new Promise(r => act.next = r); }
+    if (shown && meIn) { $('#ctl').innerHTML = `<p style="text-align:center">${handDesc(S.pl[h].cards, S.board)}. ${win[h] ? 'Anh nhận ' + amt(win[h], bb) + (DB.set.inBB ? '' : ' chip') : 'Anh thua ván này'}${eqv != null ? `; lúc all-in, trung bình bài anh lấy về ${amt(eqv, bb)}` : ''}.</p><button class="pri wide" data-a="next">Ván tiếp</button>`; await new Promise(r => act.next = r); }
     else await wait(meIn ? 900 : shown ? 1400 : 600);
     if (me !== run) return;
     if (!T.players[0].stack) { const place = T.players.filter(p => p.stack > 0).length + 1; return finish(place, { g: lastDec ? lastDec.g : null, eq: eqv == null ? null : eqv / potOf(S) }); }
@@ -269,7 +283,7 @@ function settings(msg = '') {
   run++; const s = DB.set, sel = (k, o) => `<select data-k="${k}">${o.map(([v, t]) => `<option value="${v}" ${s[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`, chk = k => `<input type="checkbox" data-k="${k}" ${s[k] ? 'checked' : ''}>`;
   show(`${head('Cài đặt')}<div class="card"><label class="row">Số người mỗi bàn ${sel('n', [[6, '6'], [9, '9']])}</label><label class="row">Chip bắt đầu ${sel('stack', [[10000, '10.000'], [20000, '20.000'], [40000, '40.000']])}</label>
   <label class="row">Blind tăng sau (phút) <input type="number" data-k="min" min="1" max="60" value="${+s.min}" style="width:90px"></label><label class="row">Có ante ${chk('ante')}</label><label class="row">Giới hạn suy nghĩ ${sel('limit', [[0, 'Không'], [10, '10 giây'], [20, '20 giây'], [30, '30 giây']])}</label>
-  <label class="row">Nhận xét ngay trong tour ${chk('live')}</label><label class="row">Hiện kiểu đối thủ ${chk('showType')}</label></div>
+  <label class="row">Nhận xét ngay trong tour ${chk('live')}</label><label class="row">Xem số theo BB ${chk('inBB')}</label><label class="row">Hiện kiểu đối thủ ${chk('showType')}</label></div>
   <p class="mut">Blind gợi ý: 3 phút luyện gấp, 5 phút turbo, 10 phút thường, 20 phút live. Áp dụng từ tour mới.</p>
   <h2>Dữ liệu</h2><p class="mut">Điểm chỉ nằm trên máy này. Nên sao lưu trước khi đổi máy hoặc xoá dữ liệu trình duyệt.</p><div class="acts"><button data-a="exp">Sao lưu</button><button data-a="imp">Khôi phục</button></div><input type="file" id="file" accept=".json,application/json" hidden><p id="msg" class="mut" role="status">${msg}</p>`,
   { home, exp: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB)], { type: 'application/json' })); a.download = 'luyen-poker-' + dayStr() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); $('#msg').textContent = 'Đã tạo file sao lưu.'; }, imp: () => $('#file').click() });
