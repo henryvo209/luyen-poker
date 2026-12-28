@@ -24,8 +24,8 @@ function home() {
   <button data-a="d" data-v="post">Flop, turn, river<small>Check, bet, call hay fold khi đã có bài chung</small></button>
   <button data-a="d" data-v="types">Cùng tay bài, khác đối thủ<small>Tập đổi cách đánh theo kiểu người chơi</small></button>
   <button data-a="d" data-v="odds">Pot odds có ante<small>Cần bao nhiêu % equity để call</small></button></div>
-  <div class="acts"><button data-a="chart">Bảng bài</button><button data-a="hist">Lịch sử tour</button><button data-a="set">Cài đặt</button></div>`,
-  { home, tour: () => { if (DB.cur && !confirm('Bỏ tour đang dở để bắt đầu tour mới?')) return; tourStart(); }, resume: () => tourLoop(DB.cur), d: drill, leak: () => drill('leak', null, top), chart: () => chart(), hist, set: settings });
+  <div class="acts"><button data-a="chart">Bảng bài</button><button data-a="hist">Lịch sử tour</button><button data-a="set">Cài đặt</button></div><button class="wide" data-a="guide">Giải thích kiểu đối thủ, vị trí và thuật ngữ</button>`,
+  { home, tour: () => { if (DB.cur && !confirm('Bỏ tour đang dở để bắt đầu tour mới?')) return; tourStart(); }, resume: () => tourLoop(DB.cur), d: drill, leak: () => drill('leak', null, top), chart: () => chart(), guide: () => guide(), hist, set: settings });
 }
 
 /* ---------- BÀN CHƠI ---------- */
@@ -38,14 +38,51 @@ function tableH(S, hero, { slots, turn = -1, board = null, reveal = false, note 
   const seats = slots.map((id, k) => {
     const i = S.pl.findIndex(p => p.id === id); if (i < 0) return '';
     const p = S.pl[i], [x, y] = ellipse(k, slots.length), me = i === hero, ty = TYPES[p.type];
-    return `<div class="seat ${me ? 'hero' : ''} ${p.folded ? 'off' : ''} ${turn === i ? 'turn' : ''}" style="left:${x}%;top:${y}%">
-      <b>${posName(S, i)}</b> ${i === S.btn ? '<span class="btn">D</span>' : ''} ${!me && ty && DB.set.showType ? `<span title="${ty.name}">${ty.icon}</span>` : ''}
+    return `<div ${me ? '' : `role="button" tabindex="0" data-seat="${posName(S, i)}" data-type="${ty && DB.set.showType ? p.type : ''}"`} class="seat ${me ? 'hero' : ''} ${p.folded ? 'off' : ''} ${turn === i ? 'turn' : ''}" style="left:${x}%;top:${y}%">
+      <b>${posName(S, i)}</b> ${i === S.btn ? '<span class="btn">D</span>' : ''} ${!me && ty && DB.set.showType ? `<div class="ty t-${p.type}">${ty.name}</div>` : ''}
       ${me || (reveal && !p.folded) ? `<div class="cards">${p.cards.map(c => cardH(c, me ? '' : 's')).join('')}</div>` : ''}
-      <div>${fmt(p.stack)}${me ? ' · ' : '<br>'}${dec(p.stack / S.bb, p.stack / S.bb < 10 ? 1 : 0)}BB</div>${p.bet > S.base || p.last ? `<div class="bet">${p.folded ? 'Fold' : (p.last ? p.last + ' ' : '') + (p.bet > S.base ? fmt(p.bet - S.base) : '')}</div>` : ''}</div>`;
+      <div>${me ? fmt(p.stack) : short(p.stack)} · ${dec(p.stack / S.bb, p.stack / S.bb < 10 ? 1 : 0)}BB</div>${p.bet > S.base || p.last ? `<div class="bet">${p.folded ? 'Fold' : (p.last ? p.last + ' ' : '') + (p.bet > S.base ? fmt(p.bet - S.base) : '')}</div>` : ''}</div>`;
   }).join('');
   return `<div class="table"><div class="felt"></div><div class="mid">${S.street ? STREET[S.street] + ' · ' : ''}Pot<b>${fmt(potOf(S))}</b>${board ? `<div class="board">${board.map(c => cardH(c, 'm')).join('')}</div>` : ''}Blind ${fmt(S.sb)}/${fmt(S.bb)}${S.dead && !S.street ? ' · ante ' + fmt(S.dead) : ''}<div>${note}</div></div>${seats}</div>`;
 }
-const typeLegend = () => `<details><summary>Ký hiệu kiểu đối thủ</summary><p class="mut">${Object.values(TYPES).map(t => t.icon + ' ' + t.name).join(' · ')}</p></details>`;
+const short = n => (n >= 1000 ? dec(n / 1000, n >= 100000 || n % 1000 === 0 ? 0 : 1) + 'k' : fmt(n));
+/* ---------- CỬA SỔ PHỤ: giải thích ký hiệu và lịch sử ván ---------- */
+const dlg = document.createElement('dialog'); document.body.append(dlg);
+function openDlg(html) { dlg.innerHTML = `<div class="top"><b></b><button data-close>Đóng</button></div>${html}`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+const seatInfo = e => { const s = e.target.closest('[data-seat]'); if (s) guide(s.dataset.seat, s.dataset.type); };
+document.addEventListener('click', seatInfo);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.seat) seatInfo(e); });
+const TYPE_INFO = {
+  std: ['Đánh cân bằng, chọn bài vừa phải theo vị trí.', 'Đánh theo bảng bài chuẩn, không cần chỉnh nhiều.'],
+  station: ['Rất hay call, ít khi raise, khó làm họ fold.', 'Bài mạnh thì bet to và bet nhiều vòng. Hạn chế bluff.'],
+  nit: ['Chỉ chơi bài mạnh, dễ fold khi bị bet.', 'Hay lấy blind của họ. Khi họ raise hoặc call to thì cẩn thận, thường là bài thật.'],
+  lag: ['Chơi nhiều bài, raise và bluff thường xuyên.', 'Call rộng hơn bình thường, để họ tự bluff khi anh có bài khá.'],
+  maniac: ['Hay all-in hoặc bet rất to với cả bài yếu.', 'Đợi bài khá rồi call all-in. Đừng cố bluff họ.'],
+};
+const POS_INFO = { UTG: 'Đánh đầu tiên trước flop, cần bài mạnh nhất.', 'UTG+1': 'Đánh thứ hai, vẫn cần bài mạnh.', MP: 'Vị trí giữa bàn.', LJ: 'Vị trí giữa, ngay trước HJ.', HJ: 'Cách nút chia bài 2 ghế, bắt đầu mở rộng bài được.', CO: 'Ngồi ngay trước BTN, vị trí tốt.', BTN: 'Nút chia bài, đánh sau cùng sau flop. Vị trí tốt nhất.', SB: 'Đặt blind nhỏ, đánh đầu tiên sau flop. Vị trí khó nhất.', BB: 'Đặt blind lớn và ante, đánh cuối cùng trước flop.', 'BTN/SB': 'Chỉ còn 2 người: vừa là nút chia bài vừa đặt blind nhỏ.' };
+const typeCard = k => `<div class="card"><p><b class="t-${k}">${TYPES[k].name}</b></p><p>${TYPE_INFO[k][0]}</p><p class="mut">Cách đánh: ${TYPE_INFO[k][1]}</p></div>`;
+function guide(pos, type) {
+  if (pos) return openDlg(`<h2>Đối thủ ở ${pos}</h2><p>${POS_INFO[pos] || ''}</p>${TYPES[type] ? typeCard(type) : ''}`);
+  openDlg(`<h2>Kiểu đối thủ</h2>${Object.keys(TYPES).map(typeCard).join('')}<h2>Vị trí ngồi</h2><div class="card">${Object.entries(POS_INFO).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}</div>
+  <h2>Từ hay gặp</h2><div class="card"><p><b>BB</b> (đơn vị): 1 blind lớn. Stack 20BB là còn 20 lần blind lớn.</p><p><b>Range</b>: tất cả bài mà một người có thể đang cầm.</p><p><b>Equity</b>: phần trăm thắng nếu lật bài tới cuối.</p><p><b>EV</b>: số chip lời hoặc lỗ trung bình về lâu dài.</p></div>`);
+}
+// Lịch sử ván: hands lấy từ tour, decs để ghép nhận xét
+function handsDlg(hands, decs, filter = 'join') {
+  const by = {}; decs.forEach(d => (by[d.hd] ||= []).push(d));
+  const bad = h => (by[h.hd] || []).some(d => d.g !== 'good'), F = { join: ['Có tham gia', h => h.join], bad: ['Có lỗi', bad], all: ['Tất cả', () => true] };
+  const list = hands.filter(F[filter][1]).reverse(), worst = h => (by[h.hd] || []).reduce((a, d) => (d.g === 'bad' || (d.g === 'ok' && a !== 'bad') ? d.g : a), 'good');
+  openDlg(`<h2>Lịch sử ván bài</h2><div class="chips">${Object.entries(F).map(([k, v]) => `<button data-f="${k}" class="${k === filter ? 'on' : ''}">${v[0]} (${hands.filter(v[1]).length})</button>`).join('')}</div>
+  <div class="list">${list.map(h => `<details class="card hand" data-h="${+h.hd}"><summary><span class="cards">${h.c.map(c => cardH(+c, 's')).join('')}</span><span class="grow">Ván ${+h.hd} · ${esc(h.pos)}<small>${dec(+h.st)}BB · blind ${fmt(h.sb)}/${fmt(h.bb)}</small></span><span><b class="${h.net > 0 ? 'good' : h.net < 0 ? 'bad' : ''}">${h.net > 0 ? '+' : ''}${dec(+h.net)}BB</b>${by[h.hd] ? `<small class="${worst(h)}">${GR[worst(h)]}</small>` : ''}</span></summary><div class="body"></div></details>`).join('') || '<p class="mut">Chưa có ván nào trong mục này.</p>'}</div>`);
+  dlg.querySelectorAll('[data-f]').forEach(b => b.onclick = () => handsDlg(hands, decs, b.dataset.f));
+  dlg.querySelectorAll('.hand').forEach(e => e.ontoggle = () => { const b = e.querySelector('.body'); if (e.open && !b.innerHTML) b.innerHTML = handBody(hands.find(h => h.hd === +e.dataset.h), by[e.dataset.h] || []); });
+}
+function handBody(h, ds) {
+  return `${h.board.length ? `<div class="cards" style="justify-content:flex-start">${h.board.map(c => cardH(+c, 's')).join('')}</div>` : ''}
+  ${h.lines.map(x => `<p>${esc(x)}</p>`).join('')}<p><b>${esc(h.end)}</b></p>
+  ${h.opp.length ? `<p class="mut">Bài của đối thủ đã vào ván:</p>${h.opp.map(o => `<div class="top"><span class="cards">${o.c.map(c => cardH(+c, 's')).join('')}</span><span class="grow">${esc(o.pos)} · <b class="t-${esc(o.type)}">${(TYPES[o.type] || TYPES.std).name}</b><small>${esc(o.desc)}${o.fold ? ', đã fold' : ''}</small></span></div>`).join('')}` : ''}
+  ${ds.length ? `<p class="mut">Quyết định của anh:</p>${ds.map(d => `<div class="sub"><p><b>${isPost(d) ? { f: 'Flop', t: 'Turn', r: 'River' }[d.sit[0]] : 'Preflop'}</b>: ${actName(d)} · <span class="${d.g}">${GR[d.g]}</span>${d.g === 'good' ? '' : `, nên ${bestName(d)}, mất khoảng ${dec(+d.loss, 2)}BB`}</p>${explain(d).map(x => `<p class="mut">${x}</p>`).join('')}</div>`).join('')}` : ''}`;
+}
 // Hiện nút và chờ anh quyết định. Trả về {act, to}
 function askHero(S, i, { pushOnly = false, confirmJam = false, paused = () => false } = {}) {
   const p = S.pl[i], all = p.stack + p.bet, tc = Math.min(S.cur - p.bet, p.stack), B = S.base, min = minRaiseTo(S, i) - B, top = all - B, isBet = S.street > 0 && S.agg < 0, me = run;
@@ -67,7 +104,7 @@ function askHero(S, i, { pushOnly = false, confirmJam = false, paused = () => fa
       jam: () => { if (confirmJam && !armed) { armed = true; $('#jb').innerHTML = 'Bấm lần nữa<br>để all-in'; return; } end({ act: 'raise', to: all }); } });
     if (DB.set.limit) tick = setInterval(() => {
       if (me !== run) return clearInterval(tick);
-      if (paused() || document.hidden) return; left -= 200; const b = $('#tm'); if (b) b.style.width = 100 * left / DB.set.limit / 1000 + '%';
+      if (paused() || dlg.open || document.hidden) return; left -= 200; const b = $('#tm'); if (b) b.style.width = 100 * left / DB.set.limit / 1000 + '%';
       if (left <= 0) end({ act: tc > 0 ? 'fold' : 'call', to: 0, late: true });
     }, 200);
   });
@@ -105,7 +142,7 @@ async function drill(mode, _, leak) {
       $('#fb').innerHTML = `<div class="card"><p><span class="tag ${good ? 'good' : 'bad'}">${good ? 'Đúng' : 'Sai'}</span> · đáp án ${x.right}%</p><p class="mut">Pot trước khi call: ${fmt(x.pot)} (gồm blind${x.an ? ', ante' : ''} và tiền cược). Anh bỏ thêm ${fmt(x.tc)}.</p><p class="mut">${fmt(x.tc)} ÷ (${fmt(x.pot)} + ${fmt(x.tc)}) = ${x.right}%</p></div>`;
     } else {
       const S = q.hd ? replay(q) : buildSpec(q.sp), t = q.hd ? [] : q.sp.types;
-      const spec = mode === 'types' && t.slice(1).find(y => y !== 'std'), note = mode === 'types' ? `<p class="mut">Đối thủ chính: <b>${TYPES[spec || 'std'].icon} ${TYPES[spec || 'std'].name}</b>${spec || S.agg >= 0 ? '' : ' (BB)'}</p>` : '';
+      const spec = mode === 'types' && t.slice(1).find(y => y !== 'std'), note = mode === 'types' ? `<p class="mut">Đối thủ chính: <b class="t-${spec || 'std'}">${TYPES[spec || 'std'].name}</b>${spec || S.agg >= 0 ? '' : ' (BB)'}</p>` : '';
       show(`${bar}${note}${q.hd ? `<p class="mut">${story(S, 0).join('<br>')}</p>` : ''}${tableH(S, 0, { turn: 0 })}<div id="ctl" class="ctl"></div>`, { home });
       const a = await askHero(S, 0, { pushOnly: q.push }); if (me !== run) return;
       d = record(S, 0, gradeAny(S, 0, a.act, a.to, S.street ? null : analyze(S, 0, q.push)), { late: a.late }); good = d.g === 'good'; done.push(d);
@@ -132,18 +169,19 @@ const LEVELS = [[100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600
 const levelOf = T => Math.min(LEVELS.length - 1, Math.floor(T.ms / (T.min * 60000)));
 function tourStart() {
   const s = DB.set, types = shuffled().map(x => TYPE_POOL[x % TYPE_POOL.length]);
-  const T = { players: Array.from({ length: s.n }, (_, i) => ({ id: i, stack: s.stack, type: i ? types[i] : 'std', hero: i === 0 })), n: s.n, btn: Math.floor(Math.random() * s.n), ms: 0, min: s.min, ante: s.ante, hand: 0, decs: [], luck: 0, date: dayStr() };
+  const T = { players: Array.from({ length: s.n }, (_, i) => ({ id: i, stack: s.stack, type: i ? types[i] : 'std', hero: i === 0 })), n: s.n, btn: Math.floor(Math.random() * s.n), ms: 0, min: s.min, ante: s.ante, hand: 0, decs: [], hands: [], luck: 0, date: dayStr() };
   tourLoop(T);
 }
 async function tourLoop(T) {
   const me = ++run; let paused = false, last = Date.now();
-  const clock = () => { const L = levelOf(T), el = $('#clk'); if (!el) return; const left = Math.max(0, (L + 1) * T.min * 60000 - T.ms), nx = LEVELS[L + 1]; el.textContent = nx ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} → ${fmt(nx[0])}/${fmt(nx[1])}` : 'mức cuối'; };
-  const iv = setInterval(() => { const now = Date.now(); if (me !== run) return clearInterval(iv); if (!paused && !document.hidden) T.ms += Math.min(1000, now - last); last = now; clock(); }, 250);
+  const clock = () => { const L = levelOf(T), el = $('#clk'); if (!el) return; const left = Math.max(0, (L + 1) * T.min * 60000 - T.ms), nx = LEVELS[L + 1]; el.textContent = nx ? `→ ${fmt(nx[0])}/${fmt(nx[1])}` : 'mức cuối'; $('#ck2').textContent = nx ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` : ''; };
+  const iv = setInterval(() => { const now = Date.now(); if (me !== run) return clearInterval(iv); if (!paused && !dlg.open && !document.hidden) T.ms += Math.min(1000, now - last); last = now; clock(); }, 250);
   const slots = Array.from({ length: T.n }, (_, i) => i);
-  const wait = async ms => { while (ms > 0 && me === run) { await sleep(50); if (!paused) ms -= 50; } };
-  const finish = (place, bust) => { DB.cur = null; if (T.decs.length) { DB.tours.push({ date: T.date, n: T.n, place, hands: T.hand, min: Math.round(T.ms / 60000), luck: T.luck, bust, decs: T.decs }); if (DB.tours.length > 30) DB.tours.shift(); } save(); T.decs.length ? report(DB.tours.length - 1) : home(); };
-  const actions = { home: () => { DB.cur = T.snap; save(); home(); }, pause: (_, b) => { paused = !paused; b.textContent = paused ? 'Chạy tiếp' : 'Dừng'; $('#ctl').style.visibility = paused ? 'hidden' : ''; }, stop: () => { if (confirm('Kết thúc tour và xem báo cáo?')) finish(null, null); } };
-  const draw = (S, h, o) => show(`<div class="top"><button data-a="home" aria-label="Lưu và thoát">←</button><b>Mức ${levelOf(T) + 1}<br><span class="mut" id="clk" style="white-space:nowrap"></span></b><button data-a="pause">${paused ? 'Chạy tiếp' : 'Dừng'}</button><button data-a="stop">Kết thúc</button></div>${tableH(S, h, { slots, ...o })}<div id="ctl" class="ctl" ${paused ? 'style="visibility:hidden"' : ''}>${DB.set.showType ? typeLegend() : ''}</div>`, { ...actions });
+  const wait = async ms => { while (ms > 0 && me === run) { await sleep(50); if (!paused && !dlg.open) ms -= 50; } };
+  const finish = (place, bust) => { DB.cur = null; if (T.decs.length) { DB.tours.push({ date: T.date, n: T.n, place, hands: T.hand, min: Math.round(T.ms / 60000), luck: T.luck, bust, decs: T.decs, hands: T.hands }); if (DB.tours.length > 30) DB.tours.shift(); } save(); T.decs.length ? report(DB.tours.length - 1) : home(); };
+  T.hands ||= [];
+  const actions = { hands: () => handsDlg(T.hands, T.decs), home: () => { DB.cur = T.snap; save(); home(); }, pause: (_, b) => { paused = !paused; b.textContent = paused ? 'Tiếp' : 'Dừng'; $('#ctl').style.visibility = paused ? 'hidden' : ''; }, stop: () => { if (confirm('Kết thúc tour và xem báo cáo?')) finish(null, null); } };
+  const draw = (S, h, o) => show(`<div class="top tour"><button data-a="home" aria-label="Lưu và thoát">←</button><b>Mức ${levelOf(T) + 1} · <span id="ck2"></span><br><span class="mut" id="clk" style="white-space:nowrap"></span></b><button data-a="hands">Lịch sử</button><button data-a="pause">${paused ? 'Tiếp' : 'Dừng'}</button><button data-a="stop">Xong</button></div>${tableH(S, h, { slots, ...o })}<div id="ctl" class="ctl" ${paused ? 'style="visibility:hidden"' : ''}></div>`, { ...actions });
 
   while (me === run) {
     // chụp lại đầu ván để thoát ra vào lại không mất tour
@@ -152,7 +190,7 @@ async function tourLoop(T) {
     do T.btn = (T.btn + 1) % T.n; while (!T.players[T.btn].stack);
     const S = newHand({ players: alive, btn: alive.findIndex(p => p.id === T.btn), sb, bb, ante: T.ante ? bb : 0 }), h = S.pl.findIndex(p => p.hero), deck = shuffled();
     S.pl.forEach((p, i) => p.cards = [deck[2 * i], deck[2 * i + 1]]);
-    S.deckB = deck.slice(18, 23); let lastDec = null, i, eqv = null; draw(S, h); clock(); await wait(350);
+    const had = S.pl[h].stack + S.pl[h].bet + (h === S.bbSeat ? S.dead : 0); S.deckB = deck.slice(18, 23); let lastDec = null, i, eqv = null; draw(S, h); clock(); await wait(350);
     // Vòng cược: preflop -> flop -> turn -> river
     while (me === run) {
       i = nextActor(S);
@@ -178,6 +216,9 @@ async function tourLoop(T) {
     if (eqv != null) T.luck += (win[h] - eqv) / bb;
     S.pl.forEach((p, k) => { p.stack += win[k]; T.players[p.id].stack = p.stack; });
     const wi = win.indexOf(Math.max(...win)), note = `${posName(S, wi)} thắng ${fmt(win[wi])}`, meIn = !S.pl[h].folded;
+    const inPot = S.pl.map((p, k) => k).filter(k => k !== h && S.log.some(x => x[2] === k && (x[0] === 'call' || x[0] === 'raise')));
+    T.hands.push({ hd: T.hand, sb, bb, c: S.pl[h].cards, pos: posName(S, h), st: +(had / bb).toFixed(1), board: S.board, lines: story(S, h, true), end: wi === h ? `Anh thắng ${fmt(win[wi])} chip.` : `${note} chip.`, net: +((S.pl[h].stack - had) / bb).toFixed(2), join: S.log.some(x => x[2] === h && (x[0] === 'call' || x[0] === 'raise')),
+      opp: inPot.map(k => { const p = S.pl[k]; return { pos: posName(S, k), type: p.type, c: p.cards, desc: handDesc(p.cards, S.board), fold: p.folded }; }) });
     draw(S, h, { board, reveal: shown, note }); clock();
     if (shown && meIn) { $('#ctl').innerHTML = `<p style="text-align:center">${handDesc(S.pl[h].cards, S.board)}. ${win[h] ? 'Anh nhận ' + fmt(win[h]) + ' chip' : 'Anh thua ván này'}${eqv != null ? `; lúc all-in, trung bình bài anh lấy về ${fmt(eqv)}` : ''}.</p><button class="pri wide" data-a="next">Ván tiếp</button>`; await new Promise(r => act.next = r); }
     else await wait(meIn ? 900 : shown ? 1400 : 600);
@@ -194,6 +235,7 @@ function report(ix) {
   const bust = T.place === 1 ? 'Anh vô địch tour này.' : !T.place ? 'Anh kết thúc tour sớm.' : !T.bust || !T.bust.g ? 'Anh bị loại vì hết chip do blind và ante.' : T.bust.g === 'good' ? `Quyết định cuối ở ván bị loại là đúng${T.bust.eq == null ? '' : `, lúc all-in trung bình lấy về khoảng ${pc(+T.bust.eq)} pot`}. Thua ván này chủ yếu do bài.` : `Ván bị loại có quyết định ${T.bust.g === 'ok' ? 'chưa tối ưu' : 'sai'}, xem lại ở danh sách bên dưới.`;
   show(`${head('Báo cáo tour')}<div class="stats"><div><b>${T.place ? T.place + '/' + T.n : '–'}</b>hạng</div><div><b>${Math.round(100 * g / D.length)}%</b>quyết định tốt</div><div><b>${dec(loss)}BB</b>mất do lỗi</div></div>
   <p class="mut">${fmt(T.hands)} ván · ${D.length} quyết định · ${fmt(T.min)} phút</p>
+  ${T.hands?.length ? '<button class="wide" data-a="hands">Xem lại từng ván bài</button>' : ''}
   <h2>Điểm cần hoàn thiện</h2>${top.length ? top.map((l, k) => `<div class="card"><p><b>${k + 1}. ${l.title}</b></p><p>${l.n}/${l.of} lần, mất khoảng <b class="bad">${dec(l.loss)}BB</b>. ${H.some(x => x.key === l.key) ? '<b class="bad">Thói quen, lặp lại qua nhiều tour.</b>' : 'Mới thấy trong tour này.'}</p><p class="mut">${l.tip}</p><details><summary>Ván minh chứng (ván ${fmt(l.ex.hd)})</summary>${decCard(l.ex)}</details><button data-a="fix" data-v="${k}">Luyện 10 câu lỗi này</button></div>`).join('') : '<p>Không có lỗi đáng kể trong tour này.</p>'}
   ${D.length < 20 ? '<p class="mut">Tour này có dưới 20 quyết định, kết luận chỉ mang tính tham khảo.</p>' : ''}
   ${tell ? `<div class="card"><p><b>Size raise đang lộ bài</b></p><p class="mut">Bài mạnh anh mở trung bình ${dec(tell.strong)}BB, bài còn lại ${dec(tell.weak)}BB. Nên dùng cùng một size cho cả hai.</p></div>` : ''}
@@ -202,7 +244,7 @@ function report(ix) {
   <h2>Theo độ sâu stack</h2><table><tr><th>Stack</th><th>Tốt</th><th>Mất</th></tr>${byStage(D).map(x => `<tr><td>${x.name}</td><td>${x.g}/${x.n}</td><td>${dec(x.loss)}BB</td></tr>`).join('')}</table>
   <h2>May rủi</h2><div class="card"><p>${bust}</p><p class="mut">Ở các ván all-in phải chờ bài, anh ${luck >= 0 ? 'may hơn' : 'xui hơn'} trung bình ${dec(Math.abs(luck))}BB.</p></div>
   <details><summary>Tất cả quyết định chưa tốt (${D.length - g})</summary><div class="list">${D.filter(d => d.g !== 'good').sort((a, b) => b.loss - a.loss).map(decCard).join('')}</div></details>
-  <button class="pri wide" data-a="tour">Chạy tour mới</button>`, { home, fix: k => drill('leak', null, top[k]), tour: () => { if (DB.cur && !confirm('Bỏ tour đang dở để bắt đầu tour mới?')) return; tourStart(); } });
+  <button class="pri wide" data-a="tour">Chạy tour mới</button>`, { home, hands: () => handsDlg(T.hands, D), fix: k => drill('leak', null, top[k]), tour: () => { if (DB.cur && !confirm('Bỏ tour đang dở để bắt đầu tour mới?')) return; tourStart(); } });
 }
 function hist() {
   run++; const H = habits(DB.tours);

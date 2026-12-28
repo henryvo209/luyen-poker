@@ -31,3 +31,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;t
 .err{color:var(--bad);font-size:14px;min-height:0}.feed{position:absolute;inset:auto 0 0;text-align:center}
 .seat.hero .bet{display:inline}details summary{cursor:pointer;min-height:36px;color:var(--gold)}
 @media(max-height:700px){.table{min-height:330px}.pc{width:40px;height:50px;font-size:19px}}
+.ty{font-weight:650;font-size:12px}.t-std{color:#cfe0d9}.t-station{color:#7cc4f5}.t-nit{color:#c9b8f5}.t-lag{color:#ffb066}.t-maniac{color:#ff8d80}
+.seat[data-seat]{cursor:pointer}.tour{gap:6px}.tour b{font-size:14px;line-height:1.3}.tour button{padding:4px 9px;font-size:14px}
+dialog{width:min(520px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;margin:auto;border:0;padding:calc(12px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);overflow:auto}dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 8px}dialog .card,dialog .chips{margin-bottom:10px}dialog>.top{position:sticky;top:0;z-index:1;justify-content:flex-end}dialog>h2{margin-top:-30px;margin-bottom:16px}dialog>.card+h2,dialog>.list+h2{margin-top:14px;margin-bottom:8px}
+.hand summary{display:flex;align-items:center;gap:10px;color:var(--ink);list-style:none;min-height:40px}.hand summary::-webkit-details-marker{display:none}.hand summary>span:last-child{text-align:right}.grow{flex:1;min-width:0}small{display:block;font-size:13px;color:var(--mut)}small.good{color:var(--good)}small.ok{color:var(--ok)}small.bad{color:var(--bad)}
+.hand[open] .body{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px}.sub{border-left:3px solid var(--line);padding-left:10px}

@@ -92,15 +92,16 @@ function sizeTell(decs) {
 function byStage(decs) { return ['d', 'm', 's'].map(k => { const x = decs.filter(d => stackGroup(d.st) === k); return { name: SG[k], n: x.length, g: x.filter(d => d.g === 'good').length, loss: x.reduce((t, d) => t + d.loss, 0) }; }).filter(x => x.n); }
 function byStreet(decs) { return [['Preflop', d => !isPost(d)], ['Flop', d => d.sit[0] === 'f'], ['Turn', d => d.sit[0] === 't'], ['River', d => /^r\d$/.test(d.sit)]].map(([name, f]) => { const x = decs.filter(f); return { name, n: x.length, g: x.filter(d => d.g === 'good').length, loss: x.reduce((t, d) => t + d.loss, 0) }; }).filter(x => x.n); }
 // Diễn biến ván bài bằng chữ, để xem lại
-function story(S, i) {
+// done = true: ván đã xong
+function story(S, i, done = false) {
   const out = []; let line = 'Preflop: ', cur = S.bb, base = 0, first = false; const parts = [], n = v => dec(v / S.bb);
-  const flush = () => { out.push(line + (parts.join(', ') || (base ? 'anh hành động đầu tiên' : 'mọi người fold'))); parts.length = 0; };
+  const flush = () => { out.push(line + (parts.join(', ') || (!base ? 'mọi người fold' : done ? 'không còn cược, mở tiếp bài' : 'anh hành động đầu tiên'))); parts.length = 0; };
   for (const [k, to, j] of S.log) {
-    if (k === 'deal') { flush(); base = cur; first = true; line = STREET[j] + ': '; continue; }
+    if (k === 'deal') { flush(); base = cur; first = true; line = `${STREET[j]} (${(j === 1 ? S.board.slice(0, 3) : [S.board[j + 1]]).map(c => (rk(c) === 8 ? '10' : RANKS[rk(c)]) + SUITS[su(c)]).join(' ')}): `; continue; }
     const who = j === i ? 'anh' : posName(S, j);
     if (k === 'fold') { if (base || j === i) parts.push(who + ' fold'); }
     else if (k === 'call') parts.push(who + (base && cur === base ? ' check' : j === S.bbSeat && !base && cur === S.bb ? ' check' : ' call'));
-    else { cur = Math.max(cur, to); parts.push(`${who} ${first ? 'bet' : 'raise'} ${n(to - base)}BB`); first = false; }
+    else { cur = Math.max(cur, to); parts.push(`${who} ${S.pl[j].allin && S.pl[j].bet === to ? 'all-in' : first ? 'bet' : 'raise'} ${n(to - base)}BB`); first = false; }
   }
   flush(); return out;
 }
