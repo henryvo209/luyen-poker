@@ -207,22 +207,41 @@ function startHand(hd) {
 const dealNext = S => newStreet(S, S.street ? [S.deckB[S.street + 2]] : S.deckB.slice(0, 3));
 function replay(q) { const S = startHand(q.hd); S.fast = true; const L = q.log, last = L.map(x => x[0]).lastIndexOf('deal'); L.forEach(([k, to, i], z) => { if (z === last) S.fast = false; if (k === 'deal') dealNext(S); else doAct(S, i, k, to); }); S.fast = false; return S; }
 function sitPost(S, i) { return 'xftr'[S.street] + (S.cur > S.pl[i].bet ? 1 : 0); }
-function genPost({ n = 9, ante = true, stacks = [20, 30, 45, 60], sit = null, pos = null } = {}) {
+function genPost({ n = 9, ante = true, stacks = [20, 30, 45, 60], sit = null, pos = null, accept = null, tries = 400, pool = TYPE_POOL } = {}) {
   let spare = null;
-  for (let t = 0; t < 400; t++) {
-    const st = pick(stacks), hd = { players: Array.from({ length: n }, (_, i) => ({ stack: st * 1000, type: i ? pick(TYPE_POOL) : 'std' })), btn: Math.floor(Math.random() * n), sb: 500, bb: 1000, ante: ante ? 1000 : 0, deck: shuffled().slice(0, 2 * n + 5) };
+  for (let t = 0; t < tries; t++) {
+    const st = pick(stacks), hd = { players: Array.from({ length: n }, (_, i) => ({ stack: st * 1000, type: i ? pick(pool) : 'std' })), btn: Math.floor(Math.random() * n), sb: 500, bb: 1000, ante: ante ? 1000 : 0, deck: shuffled().slice(0, 2 * n + 5) };
     if (PCTL[handIdx(hd.deck[0], hd.deck[1])] > .45) continue;
-    const S = startHand(hd), want = sit ? 'xftr'.indexOf(sit[0]) : pick([1, 1, 2, 2, 3]); S.fast = true; let i;
+    const S = startHand(hd), want = sit ? 'xftr'.indexOf(sit[0]) : pick([1, 1, 2, 2, 3]); S.fast = true; S.hd = hd; let i;
     for (; ;) {
       i = nextActor(S);
       if (i < 0) { if (S.street === 3 || S.pl[0].folded || liveOf(S, 0).length === 0 || S.pl.filter(p => !p.folded && !p.allin).length < 2 || S.pl[0].allin || S.street >= want) { i = -1; break; } dealNext(S); continue; }
       if (i === 0 && S.street >= want) {
-        const okS = (!sit || sitPost(S, 0) === sit) && (!pos || (lastToAct(S, 0) ? 'ip' : 'oop') === pos); if (okS) break;
+        const okS = (!sit || sitPost(S, 0) === sit) && (!pos || (lastToAct(S, 0) ? 'ip' : 'oop') === pos); if (okS && (!accept || accept(S))) break; if (okS && accept) { i = -1; break; }
         if (!spare) spare = { hd, log: S.log.map(x => [...x]) };
       }
       botPlay(S, i); if (S.pl[0].folded) { i = -1; break; }
     }
-    if (i === 0) return { hd, log: S.log };
+    if (i === 0) return accept ? { hd, log: S.log, hit: true } : { hd, log: S.log };
   }
-  return spare || genPost({ n, ante });
+  return spare || (accept ? {} : genPost({ n, ante }));
+}
+// Tình huống "nên bluff hay không": bài yếu, chưa ai bet, một nửa số câu nên bluff và một nửa nên check
+async function genBluff(o = {}, alive = () => true) {
+  const want = Math.random() < .5; let second = null;
+  // thử từng ván một rồi nhường cho màn hình, để điện thoại không bị khựng
+  const accept = S => {
+    const h = comboIdx(...S.pl[0].cards); if (eqHero(ctxS(S), h, liveOf(S, 0).map(j => S.pl[j].w)) > .42) return false;
+    const { res } = gradePost(S, 0, 'call', 0), r = res.raise || res.jam; if (!r || r.eq > .38) return false;
+    const g = Math.max(r.ev, res.jam.ev) - res.call.ev; if (Math.abs(g) < Math.max(GOOD_LOSS, .06 * potOf(S) / S.bb)) return false;
+    if (g > 0 && Math.max(r.pf, res.jam.pf) < .2) return false; // bet có lời nhưng không nhờ họ fold thì không phải bluff
+    if (g > 0 === want) return true; second ||= { hd: S.hd, log: S.log.map(x => [...x]) }; return false;
+  };
+  const t0 = Date.now();
+  while (alive()) {
+    const x = genPost({ ...o, sit: pick(['f0', 'f0', 't0', 'r0']), accept, tries: 2, ...(want ? { pool: ['nit', 'nit', 'std', 'std', 'std', 'lag'] } : {}) }), t = Date.now() - t0; if (x.hit) return { hd: x.hd, log: x.log };
+    if (second && t > (want ? 6000 : 2500)) return second; if (t > 20000) break;
+    await new Promise(r => setTimeout(r, 0));
+  }
+  return genPost(o);
 }

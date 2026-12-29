@@ -13,7 +13,7 @@ const GR = { good: 'Tốt', ok: 'Tạm', bad: 'Sai' };
 function record(S, i, g, extra = {}) {
   const p = S.pl[i], a = S.agg >= 0 ? S.pl[S.agg] : null, tc = Math.min(S.cur - p.bet, p.stack), cap = p.bet + tc;
   const one = o => o && { ev: +o.ev.toFixed(3), pf: +o.pf.toFixed(3), eq: +o.eq.toFixed(3), to: +(o.to / S.bb).toFixed(2) };
-  return { h: g.h, c: p.cards, pos: posName(S, i), b: behind(S, i), st: +effBB(S, i).toFixed(1), sit: S.street ? sitPost(S, i) : situation(S, i), ...(S.street ? { pg: lastToAct(S, i) ? 'ip' : 'oop', board: S.board, desc: handDesc(p.cards, S.board), tol: +g.okLoss.toFixed(3) } : {}), base: +(S.base / S.bb).toFixed(2), act0: S.agg < 0, ai: S.pl.some((q, j) => j !== i && q.allin && !q.folded), act: g.act, to: +(g.to / S.bb).toFixed(2), best: g.best.act, mine: one(g.mine), top: one(g.best),
+  return { h: g.h, c: p.cards, pos: posName(S, i), b: behind(S, i), st: +effBB(S, i).toFixed(1), sit: S.street ? sitPost(S, i) : situation(S, i), ...(S.street ? { pg: lastToAct(S, i) ? 'ip' : 'oop', board: S.board, desc: handDesc(p.cards, S.board), tol: +g.okLoss.toFixed(3) } : {}), base: +(S.base / S.bb).toFixed(2), own: +(p.bet / S.bb).toFixed(2), pt: +(potOf(S) / S.bb).toFixed(2), vs: S.pl.filter((q, j) => j !== i && !q.folded && (S.street || q.acted)).map(q => q.type), ...(S.street ? { eq0: +g.res.call.eq.toFixed(3) } : {}), act0: S.agg < 0, ai: S.pl.some((q, j) => j !== i && q.allin && !q.folded), act: g.act, to: +(g.to / S.bb).toFixed(2), best: g.best.act, mine: one(g.mine), top: one(g.best),
     res: Object.fromEntries(Object.entries(g.res).map(([k, v]) => [k, +v.ev.toFixed(2)])), al: +g.actLoss.toFixed(3), sl: +g.sizeLoss.toFixed(3), sn: g.sizeNote, loss: +g.loss.toFixed(3), g: g.grade,
     size: g.size && g.size.map(x => +(x / S.bb).toFixed(1)), tc: +(tc / S.bb).toFixed(2), pot: +((S.dead + S.pl.reduce((t, q) => t + Math.min(q.bet, cap), 0)) / S.bb).toFixed(2),
     opp: a ? { pos: posName(S, S.agg), type: a.type, to: +(a.bet / S.bb).toFixed(1), allin: a.allin } : null, ...extra };
@@ -33,9 +33,12 @@ function explain(d) {
   if (post) out.push(`Bài anh: ${esc(d.desc)}.`);
   if (d.al > (post ? d.tol || GOOD_LOSS : GOOD_LOSS)) { out.push(whyOne(d.best, d.top, d)); if (d.act !== 'fold') out.push(whyOne(d.act, d.mine, d)); }
   else out.push(whyOne(d.act, d.act === 'fold' ? d.top : d.mine, d));
-  if (d.sn === 'commit') out.push('Size này đã bỏ quá nửa stack, gần như không fold lại được. All-in luôn sẽ khiến đối thủ khó call hơn.');
+  if (d.sn === 'commit' && !(d.to >= d.st - .05)) out.push('Size này đã bỏ quá nửa stack, gần như không fold lại được. All-in luôn sẽ khiến đối thủ khó call hơn.');
   if (d.sn === 'big' && d.size) out.push(`Size hơi to: khoảng hợp lý là ${dec(d.size[0] - b0)}–${dec(d.size[1] - b0)}BB. Raise to mà bài yếu hơn fold hết thì chỉ còn bài mạnh call.`);
   if (d.sn === 'small' && d.size) out.push(`Size hơi nhỏ: khoảng hợp lý là ${dec(d.size[0] - b0)}–${dec(d.size[1] - b0)}BB. Size nhỏ cho đối thủ giá call quá rẻ.`);
+  const bl = bluffOf(d);
+  if (bl && bl.kind === 'did') out.push(`Đây là ${bl.name}: cần đối thủ fold ít nhất ${pc(bl.need)} thì mới ${!post ? 'hoà vốn' : d.tc > 0 ? 'hơn call hoặc fold' : 'hơn check'}, ước tính họ fold ${pc(bl.pf)}.${bl.pf >= bl.need && d.g !== 'good' ? ' Bluff được, nhưng size hoặc cách bet này chưa phải tốt nhất.' : ''}`);
+  if (bl && bl.kind === 'miss') out.push(`Bỏ lỡ cơ hội bluff: chỉ cần họ fold ${pc(bl.need)}, ước tính họ fold ${pc(bl.pf)}.`);
   if (d.opp && d.opp.type !== 'std') out.push(`${esc(d.opp.pos)} thuộc kiểu "${(TYPES[d.opp.type] || TYPES.std).name}" nên range của họ khác mức chuẩn.`);
   if (d.act === 'fold' && d.best === 'fold') out[post ? 1 : 0] = 'Fold đúng: đi tiếp với bài này là lỗ về lâu dài.';
   return out;
@@ -104,4 +107,35 @@ function story(S, i, done = false) {
     else { cur = Math.max(cur, to); parts.push(`${who} ${S.pl[j].allin && S.pl[j].bet === to ? 'all-in' : first ? 'bet' : 'raise'} ${n(to - base)}BB`); first = false; }
   }
   flush(); return out;
+}
+
+/* ---------- ĐÁNH GIÁ BLUFF ---------- */
+// Bluff = bet/raise bằng bài thường thua khi bị call, nên phải nhờ đối thủ fold mới có lời
+function bluffOf(d) {
+  if (d.own == null || d.ai) return null; // bản ghi cũ, hoặc đã có người all-in (không ép fold được)
+  const post = isPost(d), calc = (o, to) => {
+    const risk = Math.max(0, Math.min(to, d.st) - d.own), evCall = o.eq * (d.pt + 2 * risk - d.tc) - risk;
+    if (!post) return { pf: o.pf, eq: o.eq, need: evCall >= 0 ? 0 : -evCall / (d.pt - evCall) };
+    // sau flop: họ phải fold bao nhiêu thì bluff mới hơn check (hoặc hơn call/fold)
+    const alt = Math.max(0, d.res.call || 0), called = o.pf > .98 ? evCall : (o.ev - o.pf * d.pt) / (1 - o.pf);
+    return { pf: o.pf, eq: o.eq, need: called >= alt || d.pt <= called ? 0 : clamp((alt - called) / (d.pt - called), 0, 1) };
+  };
+  const weak = x => x.eq < .42 && x.need > .08 && (!post || d.eq0 < .5);
+  const name = x => (!post ? 're-raise bluff' : d.board.length < 5 && x.eq >= .2 ? 'semi-bluff (bị call vẫn còn cơ hội thắng)' : 'bluff');
+  if (d.act === 'raise' || d.act === 'jam') { if (d.sit === 'rfi' || !d.mine) return null; const x = calc(d.mine, d.to); return weak(x) ? { kind: 'did', name: name(x), good: d.g === 'good', ...x } : null; }
+  if (post && d.g !== 'good' && (d.best === 'raise' || d.best === 'jam')) { const x = calc(d.top, d.top.to); if (weak(x)) return { kind: 'miss', name: name(x), good: false, ...x }; }
+  if (d.sit === 'r1' && (d.act === 'fold' || (d.act === 'call' && d.eq0 < .75))) return { kind: 'catch', good: d.g === 'good' };
+  return null;
+}
+function bluffStats(decs) {
+  const all = decs.map(d => ({ d, b: bluffOf(d) })).filter(x => x.b), did = all.filter(x => x.b.kind === 'did'), miss = all.filter(x => x.b.kind === 'miss'), cat = all.filter(x => x.b.kind === 'catch');
+  const bets = decs.filter(d => isPost(d) && d.own != null && (d.act === 'raise' || d.act === 'jam')).length, postDid = did.filter(x => isPost(x.d)).length;
+  const good = did.filter(x => x.b.good), won = did.filter(x => x.d.won), bad = did.filter(x => !x.b.good), callers = bad.filter(x => (x.d.vs || []).includes('station')).length, tips = [];
+  if (callers >= 2) tips.push(`Có ${callers} lần bluff chưa tốt khi trong pot có người "Call nhiều". Họ ít fold, nên để dành bet cho bài mạnh.`);
+  if (bad.filter(x => (x.d.vs || []).length > 1).length >= 2) tips.push('Bluff vào từ 2 người trở lên khó thành công, vì chỉ cần một người call là hỏng.');
+  if (bad.filter(x => x.b.need > x.b.pf).length >= 2) tips.push('Nhiều lần size bluff cần họ fold nhiều hơn mức họ thật sự fold. Bet nhỏ lại hoặc bỏ qua.');
+  if (miss.length >= 3 && miss.length > did.length) tips.push('Anh đang bluff hơi ít. Bài yếu mà đối thủ dễ fold thì nên bet thay vì check.');
+  if (bets >= 15) { const r = postDid / bets; if (r > .5) tips.push(`${pc(r)} số lần bet sau flop là bluff, hơi nhiều. Đối thủ để ý sẽ call rộng hơn.`); else if (r < .1) tips.push(`Chỉ ${pc(r)} số lần bet sau flop là bluff. Đối thủ để ý sẽ biết anh bet là có bài.`); }
+  if (!tips.length) tips.push(did.length + miss.length < 5 ? 'Còn ít tình huống bluff nên chưa kết luận được.' : good.length / Math.max(1, did.length) >= .7 ? 'Chọn chỗ bluff khá tốt, giữ như vậy.' : 'Chưa thấy lỗi lặp lại rõ ràng, xem từng lần bluff bên dưới.');
+  return { did, miss, cat, good, won, tips, unlucky: good.filter(x => !x.d.won).length, lucky: bad.filter(x => x.d.won).length, loss: [...bad, ...miss].reduce((t, x) => t + x.d.loss, 0) };
 }
